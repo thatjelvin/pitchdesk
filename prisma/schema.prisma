@@ -1,0 +1,443 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Agency (Top-Level Tenant) ───────────────────────────────────────────────
+
+model Agency {
+  id                    String    @id @default(auto()) @map("_id") @db.ObjectId
+  name                  String
+  slug                  String    @unique
+  ownerId               String    @map("owner_id")
+  logo                  String?
+  brandColor            String    @default("#6366f1") @map("brand_color")
+  teamSize              String?   @map("team_size")
+  billingEmail          String?   @map("billing_email")
+  billingStatus         String    @default("trial") @map("billing_status")
+  paddleCustomerId      String?   @map("paddle_customer_id")
+  paddleSubscriptionId  String?   @map("paddle_subscription_id")
+  subscriptionPlan      String    @default("starter") @map("subscription_plan")
+  subscriptionStatus    String    @default("inactive") @map("subscription_status")
+  trialEndsAt           DateTime? @map("trial_ends_at")
+  branding              Json      @default("{}")
+  settings              Json      @default("{}")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+  deletedAt             DateTime? @map("deleted_at")
+
+  users      User[]
+  workspaces Workspace[]
+
+  @@index([ownerId])
+  @@index([paddleCustomerId])
+  @@index([deletedAt])
+  @@map("agencies")
+}
+
+// ─── User ────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  email         String    @unique
+  name          String?
+  image         String?
+  emailVerified DateTime? @map("email_verified")
+  agencyId      String?   @map("agency_id") @db.ObjectId
+  role          String    @default("VIEWER")
+  permissions   Json      @default("{}")
+  lastLoginAt   DateTime? @map("last_login_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  agency           Agency?           @relation(fields: [agencyId], references: [id])
+  accounts         Account[]
+  sessions         Session[]
+  workspaceMembers WorkspaceMember[]
+
+  @@index([agencyId])
+  @@index([email])
+  @@map("users")
+}
+
+// ─── NextAuth Models ─────────────────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String  @map("user_id") @db.ObjectId
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.ObjectId
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─── Workspace ───────────────────────────────────────────────────────────────
+
+model Workspace {
+  id                      String    @id @default(auto()) @map("_id") @db.ObjectId
+  agencyId                String    @map("agency_id") @db.ObjectId
+  name                    String
+  clientName              String    @map("client_name")
+  industry                String?
+  slug                    String
+  description             String?
+  branding                Json      @default("{}")
+  status                  String    @default("draft")
+  configCompletenessScore Int       @default(0) @map("config_completeness_score")
+  createdBy               String?   @map("created_by")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+  deletedAt               DateTime? @map("deleted_at")
+
+  agency        Agency            @relation(fields: [agencyId], references: [id])
+  members       WorkspaceMember[]
+  config        WorkspaceConfig?
+  exampleEmails ExampleEmail[]
+  guardrails    Guardrails?
+  prospects     Prospect[]
+  emails        Email[]
+  campaigns     Campaign[]
+  aiUsage       AIUsage[]
+
+  @@unique([agencyId, slug])
+  @@index([agencyId])
+  @@index([status])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId String    @map("workspace_id") @db.ObjectId
+  userId      String    @map("user_id") @db.ObjectId
+  role        String    @default("VIEWER")
+  invitedBy   String?   @map("invited_by")
+  invitedAt   DateTime  @default(now()) @map("invited_at")
+  joinedAt    DateTime? @map("joined_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+// ─── Workspace Config (Client DNA) ──────────────────────────────────────────
+
+model WorkspaceConfig {
+  id                   String   @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId          String   @unique @map("workspace_id") @db.ObjectId
+  toneVoiceDescription String   @map("tone_voice_description")
+  toneVoiceStyle       String   @default("professional") @map("tone_voice_style")
+  valueProp            Json     @map("value_prop")
+  icp                  Json
+  preferences          Json     @default("{}")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@map("workspace_configs")
+}
+
+model ExampleEmail {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId String   @map("workspace_id") @db.ObjectId
+  subject     String
+  body        String
+  tags        String[]
+  isActive    Boolean  @default(true) @map("is_active")
+  createdBy   String?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@index([isActive])
+  @@map("example_emails")
+}
+
+model Guardrails {
+  id                     String   @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId            String   @unique @map("workspace_id") @db.ObjectId
+  prohibitedTopics       String[] @map("prohibited_topics")
+  competitorRestrictions String[] @map("competitor_restrictions")
+  phraseRestrictions     String[] @map("phrase_restrictions")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@map("guardrails")
+}
+
+// ─── Prospect & Signals ──────────────────────────────────────────────────────
+
+model Prospect {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId    String    @map("workspace_id") @db.ObjectId
+  linkedinUrl    String?   @map("linkedin_url")
+  companyWebsite String?   @map("company_website")
+  companyName    String?   @map("company_name")
+  fullName       String?   @map("full_name")
+  title          String?
+  company        String?
+  location       String?
+  email          String?
+  linkedinData   Json?     @map("linkedin_data")
+  websiteData    Json?     @map("website_data")
+  jobData        Json?     @map("job_data")
+  researchStatus String    @default("pending") @map("research_status")
+  researchError  String?   @map("research_error")
+  researchedAt   DateTime? @map("researched_at")
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  expiresAt      DateTime? @map("expires_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  signals   Signal[]
+  emails    Email[]
+
+  @@unique([workspaceId, linkedinUrl])
+  @@index([workspaceId])
+  @@index([researchStatus])
+  @@index([expiresAt])
+  @@map("prospects")
+}
+
+model Signal {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  prospectId  String   @map("prospect_id") @db.ObjectId
+  type        String
+  description String
+  source      String
+  confidence  Float
+  metadata    Json     @default("{}")
+  detectedAt  DateTime @default(now()) @map("detected_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+
+  @@index([prospectId])
+  @@index([type])
+  @@index([confidence])
+  @@map("signals")
+}
+
+// ─── Emails ──────────────────────────────────────────────────────────────────
+
+model Email {
+  id                     String    @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId            String    @map("workspace_id") @db.ObjectId
+  prospectId             String    @map("prospect_id") @db.ObjectId
+  campaignId             String?   @map("campaign_id") @db.ObjectId
+  subject                String
+  body                   String
+  angle                  String
+  personalizationScore   Int       @map("personalization_score")
+  scoreBreakdown         Json      @map("score_breakdown")
+  signalsUsed            String[]  @map("signals_used")
+  status                 String    @default("draft")
+  modelUsed              String?   @map("model_used")
+  generationTimeMs       Int?      @map("generation_time_ms")
+  generatedBy            String?   @map("generated_by")
+  generatedAt            DateTime  @default(now()) @map("generated_at")
+  submittedForApprovalAt DateTime? @map("submitted_for_approval_at")
+  approvedAt             DateTime? @map("approved_at")
+  sentAt                 DateTime? @map("sent_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id])
+  prospect       Prospect         @relation(fields: [prospectId], references: [id])
+  versions       EmailVersion[]
+  approvals      Approval[]
+  campaignEmails CampaignEmail[]
+
+  @@index([workspaceId])
+  @@index([prospectId])
+  @@index([status])
+  @@index([personalizationScore])
+  @@map("emails")
+}
+
+model EmailVersion {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  emailId    String   @map("email_id") @db.ObjectId
+  subject    String
+  body       String
+  editedBy   String?  @map("edited_by")
+  editReason String?  @map("edit_reason")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  email Email @relation(fields: [emailId], references: [id], onDelete: Cascade)
+
+  @@index([emailId])
+  @@map("email_versions")
+}
+
+// ─── Approvals ───────────────────────────────────────────────────────────────
+
+model Approval {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  emailId         String    @map("email_id") @db.ObjectId
+  reviewerEmail   String    @map("reviewer_email")
+  reviewerName    String?   @map("reviewer_name")
+  token           String    @unique
+  requestedBy     String    @map("requested_by")
+  contextNote     String?   @map("context_note")
+  urgency         String    @default("normal")
+  status          String    @default("pending")
+  editedSubject   String?   @map("edited_subject")
+  editedContent   String?   @map("edited_content")
+  rejectionReason String?   @map("rejection_reason")
+  decidedAt       DateTime? @map("decided_at")
+  reminderSentAt  DateTime? @map("reminder_sent_at")
+  escalatedAt     DateTime? @map("escalated_at")
+  expiresAt       DateTime  @map("expires_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  email Email @relation(fields: [emailId], references: [id])
+
+  @@index([emailId])
+  @@index([token])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("approvals")
+}
+
+// ─── Campaigns ───────────────────────────────────────────────────────────────
+
+model Campaign {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId     String    @map("workspace_id") @db.ObjectId
+  name            String
+  description     String?
+  goal            String?
+  targetDateRange Json?     @map("target_date_range")
+  icpTarget       Json?     @map("icp_target")
+  status          String    @default("draft")
+  metrics         Json      @default("{}")
+  createdBy       String?   @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  completedAt     DateTime? @map("completed_at")
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id])
+  emails    CampaignEmail[]
+
+  @@index([workspaceId])
+  @@index([status])
+  @@map("campaigns")
+}
+
+model CampaignEmail {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  campaignId      String    @map("campaign_id") @db.ObjectId
+  emailId         String    @map("email_id") @db.ObjectId
+  sequenceOrder   Int?      @map("sequence_order")
+  scheduledAt     DateTime? @map("scheduled_at")
+  sentAt          DateTime? @map("sent_at")
+  replyStatus     String?   @map("reply_status")
+  replySentiment  String?   @map("reply_sentiment")
+  replyReceivedAt DateTime? @map("reply_received_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id])
+  email    Email    @relation(fields: [emailId], references: [id])
+
+  @@unique([campaignId, emailId])
+  @@index([campaignId])
+  @@index([emailId])
+  @@map("campaign_emails")
+}
+
+// ─── AI Usage Tracking ───────────────────────────────────────────────────────
+
+model AIUsage {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  workspaceId  String   @map("workspace_id") @db.ObjectId
+  model        String
+  operation    String
+  tokensInput  Int      @default(0) @map("tokens_input")
+  tokensOutput Int      @default(0) @map("tokens_output")
+  cost         Float    @default(0)
+  latencyMs    Int?     @map("latency_ms")
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId])
+  @@index([model])
+  @@index([createdAt])
+  @@map("ai_usage")
+}
+
+// ─── Audit Log ───────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String?  @map("user_id")
+  agencyId    String?  @map("agency_id")
+  workspaceId String?  @map("workspace_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  oldValues   Json?    @map("old_values")
+  newValues   Json?    @map("new_values")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([agencyId])
+  @@index([workspaceId])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
